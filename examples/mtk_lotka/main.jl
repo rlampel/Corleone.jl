@@ -1,19 +1,26 @@
-#src ---
-#src title: ModelingToolkit Integration
-#src description: Using SciMLs symbolic stack
-#src tags:
-#src   - Lotka Volterra
-#src   - Optimal Control
-#src   - ModelingToolkit
-#src icon: 🎣
-#src ---
+# ---
+# title: ModelingToolkit integration
+# description: Define and solve an optimal control problem with ModelingToolkit
+# id: mtk
+# julia: "1.10"
+# notebook: false
+# generate_cover: false
+# ---
 
-# ## [ModelingToolkit Integration](@id mtk)
-# This is a quick intro based on [the lotka volterra fishing problem](https://mintoc.de/index.php?title=Lotka_Volterra_fishing_problem).
-# It is similar to [the classical fishing example](@ref lotka_fishing), but we will use [ModelingToolkit.jl]() to model it.
+# In this tutorial we write the
+# [Lotka–Volterra fishing problem](https://mintoc.de/index.php?title=Lotka_Volterra_fishing_problem)
+# symbolically with [ModelingToolkit.jl](@extref ModelingToolkit :std:doc:`index`),
+# including its integral objective, and solve it with single and multiple shooting,
+# just like the [numerical fishing example](@ref lotka_fishing).
+#
+# !!! info "Prerequisites"
+#     The [Getting Started](../getting_started.md) guide and basic ModelingToolkit
+#     equations and metadata.
 
 # ## [Setup](@id mtk_setup)
-# We will use `Corleone` to define our optimal control problem.
+# ModelingToolkit defines the dynamics and cost. Corleone constructs the shooting
+# layer, ComponentArrays supplies the optimizer's parameter vector, and ForwardDiff
+# computes derivatives. We solve with Ipopt and plot with CairoMakie.
 using Corleone
 using ModelingToolkit
 using ModelingToolkit: t_nounits as t, D_nounits as D
@@ -24,21 +31,35 @@ using OptimizationMOI, Ipopt
 using LuxCore, Random
 using CairoMakie
 
-# We start by defining our system
+# ## Model
+
+# The states `x` and `y` are prey and predator populations. Their initial values
+# are fixed because `tunable = false`. The input `u` is the fishing intensity,
+# bounded between zero and one. The catch coefficients are symbolic constants, so
+# they stay fixed during the optimization.
+#
+# !!! note "State bounds"
+#     Population bounds apply to lifted state values when using multiple shooting.
+#     They do not impose continuous path constraints.
 
 @variables begin
-    x(..) = 0.5, [tunable = false]
-    y(..) = 0.7, [tunable = false]
+    x(..) = 0.5, [tunable = false, bounds = (0.0, 5.0)]
+    y(..) = 0.7, [tunable = false, bounds = (0.0, 5.0)]
     u(..) = 0.0, [bounds = (0.0, 1.0), input = true]
 end
 @constants begin
     c₁ = 0.4
     c₂ = 0.2
 end
+
+# Fishing removes both populations at different rates.
 eqs = [
     D(x(t)) ~ x(t) - x(t) * y(t) - c₁ * u(t) * x(t)
     D(y(t)) ~ -y(t) + x(t) * y(t) - c₂ * u(t) * y(t)
 ]
+
+# Minimize the accumulated squared deviations of both populations from one over
+# the time horizon [0, 12]. Corleone introduces a quadrature state for this integral.
 costs = [
     Symbolics.Integral(t in (0.0, 12.0))(
         (x(t) - 1.0)^2 + (y(t) - 1.0)^2
@@ -46,53 +67,75 @@ costs = [
 ]
 @named lotka_volterra = System(eqs, t, costs = costs)
 
-function plot_lotka(sol)
-    f = Figure()
-    ax = CairoMakie.Axis(f[1, 1])
-    scatterlines!(ax, sol, vars = [1, 2, 3])
-    f[1, 2] = Legend(f, ax, "States", framevisible = false)
-    ax1 = CairoMakie.Axis(f[2, 1])
-    stairs!(ax1, sol, vars = [4])
-    f[2, 2] = Legend(f, ax1, "Controls", framevisible = false)
-    return f
-end
-
 # ## Single Shooting
 
+# Supply the system, initial-value overrides, and the control schedule. The empty
+# vector keeps the system defaults. The leading zero denotes the first control
+# interval, so this grid gives 120 piecewise-constant values, one per 0.1 time
+# units.
+#
+# !!! tip "No time span needed"
+#     The integral in the cost already determines the time span, so you do not
+#     need to specify it separately.
 dynopt = CorleoneDynamicOptProblem(
     lotka_volterra, [],
     u(t) => 0.0:0.1:11.9,
     algorithm = Tsit5(),
 )
 
-optprob = OptimizationProblem(dynopt, AutoForwardDiff(), Val(:ComponentArrays))
+# Construct the optimization problem with the control bounds from the model.
+optprob = OptimizationProblem(dynopt, AutoForwardDiff())
 
-sol = solve(
-    optprob, Ipopt.Optimizer(), max_iter = 1000, tol = 5.0e-6,
-    hessian_approximation = "limited-memory"
+# Use ForwardDiff derivatives and Ipopt's limited-memory Hessian approximation.
+uopt = solve(
+    optprob, Ipopt.Optimizer(); max_iter = 1000, tol = 5.0e-6,
+    hessian_approximation = "limited-memory", print_level = 0
 )
+@assert successful_retcode(uopt)
+(; retcode = uopt.retcode, objective = uopt.objective)
 
+# Restore the parameter structure, evaluate the optimized layer, and plot it.
+_, reconstruct = pack(default_vectorizer(), dynopt.ps)
+optimized_parameters = reconstruct(uopt.u)
+optsol, _ = dynopt.layer(nothing, optimized_parameters, optprob.p)
+trajectoryplot(optsol)
 
-u_opt = ComponentVector(sol.u, optprob.f.f.ax)
-opt_traj, _ = dynopt.layer(nothing, u_opt, LuxCore.initialstates(Random.default_rng(), dynopt.layer))
-
-plot_lotka(opt_traj)
 # ## Multiple Shooting
+
+# Use 48 control intervals and lift the states at every interior interval boundary.
+# Interior shooting values remain tunable even though the global initial values
+# are fixed. Continuity equalities connect neighboring segments, including the
+# quadrature state, so the objective still accounts for the whole time horizon.
+# Population bounds now constrain the lifted values at every shooting point;
+# overly restrictive bounds can make this formulation infeasible.
 dynopt = CorleoneDynamicOptProblem(
     lotka_volterra, [],
-    u(t) => 0.0:0.1:11.9,
+    u(t) => 0.0:0.25:11.75,
     algorithm = Tsit5(),
-    shooting = [0.0, 3.0, 6.0, 9.0]
+    shooting = collect(0.25:0.25:11.75),
+    problem_kwargs = (; abstol = 1.0e-9, reltol = 1.0e-9)
 )
 
-optprob = OptimizationProblem(dynopt, AutoForwardDiff(), Val(:ComponentArrays))
+# Corleone appends the shooting equalities to the optimization constraints.
+optprob = OptimizationProblem(dynopt, AutoForwardDiff())
 
-sol = solve(
-    optprob, Ipopt.Optimizer(), max_iter = 1000, tol = 5.0e-6,
-    hessian_approximation = "limited-memory"
+ms_uopt = solve(
+    optprob, Ipopt.Optimizer(); tol = 1.0e-6,
+    hessian_approximation = "limited-memory", max_iter = 300, print_level = 0
 )
+@assert successful_retcode(ms_uopt)
+(; retcode = ms_uopt.retcode, objective = ms_uopt.objective)
 
-u_opt = ComponentVector(sol.u, optprob.f.f.ax)
-opt_traj, _ = dynopt.layer(nothing, u_opt, LuxCore.initialstates(Random.default_rng(), dynopt.layer))
+# Reconstruct and plot the multiple-shooting solution in the same way.
+_, reconstruct_ms = pack(default_vectorizer(), dynopt.ps)
+ms_optimized_parameters = reconstruct_ms(ms_uopt.u)
+ms_optsol, _ = dynopt.layer(nothing, ms_optimized_parameters, optprob.p)
+trajectoryplot(ms_optsol)
 
-plot_lotka(opt_traj)
+# Finally, check continuity: small residuals mean the lifted physical states and
+# the quadrature connect seamlessly.
+maximum(abs, shooting_constraints(ms_optsol))
+
+# !!! note "Comparing objective values"
+#     The two formulations use different control grids, so their objective values
+#     are not an exact discretization-to-discretization comparison.

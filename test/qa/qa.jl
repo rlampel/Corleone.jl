@@ -1,0 +1,70 @@
+using SciMLTesting
+using Corleone
+using Test
+
+# Load the numerical extensions so ExplicitImports checks their methods too.
+# Plotting and ModelingToolkit have separate test environments.
+using ComponentArrays, Distributions, RuntimeGeneratedFunctions, TransformVariables, Zygote
+
+@testset "Extensions loaded" begin
+    for ext in (
+            :CorleoneComponentArraysExtension, :CorleoneDistributionsExtension,
+            :CorleoneRuntimeGeneratedFunctionsExtension, :CorleoneTransformVariablesExtension, :CorleoneZygoteExtension,
+        )
+        @test Base.get_extension(Corleone, ext) !== nothing
+    end
+end
+
+run_qa(
+    Corleone;
+    # Corleone pulls all of its deps in with bare `using`, so the package leans
+    # on a large set of implicit imports. Converting every one to an explicit
+    # import is a sizable refactor tracked in SciML/Corleone.jl#103.
+    ei_broken = (:no_implicit_imports,),
+    ei_kwargs = (;
+        # `ADTypes` is reached through `SciMLBase.ADTypes.AbstractADType`; ADTypes
+        # is not a direct Corleone dependency, so the access goes via SciMLBase.
+        all_qualified_accesses_via_owners = (; ignore = (:ADTypes,)),
+        # The Zygote extension implements these private parent-package hooks.
+        all_explicit_imports_are_public = (;
+            ignore = (:is_extension_loaded, :unwrapbuffer, :wrapbuffer),
+        ),
+        # Names still not declared public in their owning modules: Base internals
+        # (`AbstractVecOrTuple`, `Splat`), SciMLBase internals (`ADTypes`,
+        # `AbstractDEAlgorithm`, `AbstractDEProblem`, `EnsembleAlgorithm`,
+        # `get_colorizers`), and SciMLStructures internals (`Tunable`,
+        # `canonicalize`).
+        all_qualified_accesses_are_public = (;
+            ignore = (
+                :ADTypes, :AbstractDEAlgorithm, :AbstractDEProblem,
+                :AbstractVecOrTuple, :EnsembleAlgorithm, :Splat, :Tunable,
+                :canonicalize, :get_colorizers,
+                # Julia's documented metaprogramming entry point lacks a public marker.
+                :eval,
+                # SII timeseries dispatch hook, not declared public upstream.
+                :parameter_values_at_time,
+                # Zygote's documented mutation buffer is not declared public.
+                :Buffer,
+                # Corleone's own internals. The extensions exist to add methods to
+                # these, which is only expressible as a qualified access into the
+                # parent package; they are internal hooks, not user API.
+                :AbstractCorleoneFunctionWrapper, :get_number_of_shooting_constraints,
+                :in_domain,
+                :retrieve_symbol_cache, :shooting_constraints!, :to_vec,
+                :wrap_functions, :replace_parameter_fields, :expression_symbol_name,
+                :sparse_constraint_options, :constraint_sparsity, :sparsity_indices,
+                :sparse_hessian_options, :lagrangian_sparsity, :optimization_lagrangian,
+                :natural_value, :internal_value, :log_jacobian,
+                :validate_transform, :log_density, :validate_prior,
+                # TransformVariables' abstract scalar transform type is not declared public.
+                :ScalarTransform,
+                # Symbolics/SymbolicUtils term-rewriting internals used to normalize
+                # MTK constraints and read symbolic defaults; no public spelling.
+                :Code, :canonical_form, :getdefaultval,
+                # Makie's recipe hooks, which every plot recipe must implement even
+                # though they are not declared `public`.
+                :plotsym, :plottype,
+            ),
+        ),
+    ),
+)

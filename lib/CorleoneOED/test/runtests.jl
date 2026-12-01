@@ -1,12 +1,37 @@
 using CorleoneOED
 using SafeTestsets
+using SciMLTesting
 
-@safetestset "1D Example" begin
-    include("1d_oed.jl")
-end
-@safetestset "Lotka Volterra" begin
-    include("lotka_oed.jl")
-end
-@safetestset "Lotka Volterra SVD" begin
-    include("lotka_oed_svd.jl")
+# Centralized sublibrary CI sets CORLEONE_TEST_GROUP to the bare package name
+# (-> "Core") or "<pkg>_<grp>" (-> "<grp>"). Fall back to GROUP, then "All", so
+# local `Pkg.test()` runs (which set neither) run everything. Map the value to
+# the standard Core/QA section names this file dispatches on.
+const _G = get(ENV, "CORLEONE_TEST_GROUP", get(ENV, "GROUP", "All"))
+const _SUB = "CorleoneOED"
+const GROUP = _G == _SUB ? "Core" : (startswith(_G, _SUB * "_") ? _G[(length(_SUB) + 2):end] : _G)
+
+withenv("GROUP" => GROUP) do
+    run_tests(;
+        core = function ()
+            @safetestset "Shared optimization bridge" begin
+                include("core/optimization_bridge.jl")
+            end
+            @safetestset "Measurements, sensitivities, and DAEs" begin
+                include("core/measurements.jl")
+            end
+            @safetestset "1D Example" begin
+                include("core/1d_oed.jl")
+            end
+            @safetestset "Lotka Volterra" begin
+                include("core/lotka_oed.jl")
+            end
+            @safetestset "Generic criterion interface" begin
+                include("core/interface_contracts.jl")
+            end
+            return @safetestset "Lotka Volterra SVD" begin
+                include("core/lotka_oed_svd.jl")
+            end
+        end,
+        qa = (; env = joinpath(@__DIR__, "qa"), body = joinpath(@__DIR__, "qa", "qa.jl")),
+    )
 end

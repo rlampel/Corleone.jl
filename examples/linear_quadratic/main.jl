@@ -1,34 +1,34 @@
-#src ---
-#src title: The Linear Quadratic Regulator
-#src description: A super beginner-friendly guide to your optimal control problem
-#src tags:
-#src   - Beginner
-#src   - Optimal Control
-#src   - Linear System
-#src icon: 🌊
-#src ---
+# ---
+# title: Linear quadratic regulator
+# description: Control a linear system with a tracking cost and a control penalty
+# id: linear_quad_reg
+# julia: "1.10"
+# notebook: false
+# generate_cover: false
+# ---
 
-# ## [Linear Quadratic Regulator](@id linear_quad_reg)
-
-# Let’s start by modeling the [linear quadratic regulator](https://en.wikipedia.org/wiki/Linear–quadratic_regulator). This example is one of the simplest optimal control problems. Lets assume we want to It reads as
-
+# This tutorial walks through a complete optimal-control workflow
+# in Corleone: define the dynamics, declare which parameters are controls and
+# which are fixed, simulate, optimize, and inspect the result.
+#
+# We steer two linear states with one shared input. The cost penalizes the first
+# state's deviation from three and the control effort:
+#
 # ```math
 # \begin{aligned}
-# \min_u & \int_0^T w_1 (x - x_f)^2 + w_2 u^2 dt \\
-# \text{s.t.} \quad & \dot{x} = a x + b u
+# \min_u & \int_0^{12} \bigl(10 (x_1 - 3)^2 + 0.1 u^2\bigr) \, dt \\
+# \text{s.t.} \quad & \dot{x}_i = a x_i + b u, \quad i = 1, 2, \\
+# & x_1(0)=1,\quad x_2(0)=2, \quad a = -1, \quad b = 1.
 # \end{aligned}
 # ```
-# First, we load the necessary packages to model the problem.
+#
+# !!! info "Prerequisites"
+#     You only need the [Getting Started](../getting_started.md) guide and some
+#     familiarity with ODE models in SciML.
 
 # ## Setup
-# We will use `Corleone` to define our optimal control problem.
-using Corleone
 
-# Additionally, we will need the following packages
-# - [`LuxCore`]() and [`Random`]() for basic setup functions
-# - [`OrdinaryDiffEqTsit5`]() as an adaptive solver for the related ODEProblem
-# - [`Optimization`](), [`OptimizationLBFGSB`](), and [`ComponentArrays`]() to setup and solve the optimization problem
-# - [`CairoMakie`]() to plot the solution
+using Corleone
 
 using LuxCore
 using Random
@@ -37,68 +37,88 @@ using Optimization
 using OptimizationLBFGSB
 using ForwardDiff
 using ComponentArrays
+using SymbolicIndexingInterface
 using CairoMakie
+Makie.inline!()
 
 # ## LQR Dynamics
-# Next, we set up the dynamics and the objective as a single function.
+
+# The first two states follow the linear dynamics. The third state accumulates
+# the running cost, which turns the integral objective into a terminal value.
+# All model quantities live in the parameter vector `p = [a, b, u]`, so the
+# right-hand side never reads global variables.
 
 function lqr_dynamics(x, p, t)
     a, b, u = p
-    du = a .* x[1] .+ b .* u
+    du = a .* x[1:(end - 1)] .+ b .* u
     costs = 10.0 .* (x[1] .- 3.0) .^ 2 .+ 0.1 .* u .^ 2
     return vcat(du, costs)
 end
 
 tspan = (0.0, 12.0)
-u0 = [1.0, 0.0]
+u0 = [1.0, 2.0, 0.0]
 p0 = [-1.0, 1.0, 0.0]
 lqr_problem = ODEProblem(lqr_dynamics, u0, tspan, p0)
 
 # ## [Optimal Control Problem](@id control_lqr)
-# To convert this into an optimal control problem, we want to apply a piecewise constant control
 
-control_function = ControlParameter(
-    0.0:0.1:11.9, name = :input
-)
+# Annotations tell Corleone how to treat each parameter:
+#
+# - `Tunable(3; ...) => control_grid` makes `u` a piecewise-constant control.
+#   The 119 switching times define 120 control intervals, and the initial values
+#   are sampled uniformly from `[0, 1)`.
+# - `Constant(1) => nothing` and `Constant(2) => nothing` keep `a` and `b` fixed
+#   at their values from `p0`. `nothing` means "no switching times".
 
-predictor = SingleShootingLayer(
+control_grid = collect(0.1:0.1:11.9)
+predictor = ShootingLayer(
     lqr_problem, Tsit5(),
-    controls = (3 => control_function,),
-    bounds_p = ([-1.0, 1.0], [-1.0, 1.0])
+    Tunable(3; kind = Val(:parameter), default = (rng, n) -> rand(rng, n)) => control_grid,
+    Constant(1; kind = Val(:parameter)) => nothing,
+    Constant(2; kind = Val(:parameter)) => nothing;
+    controls = [3], quadratures = [3],
 )
 
-# Lets solve the problem to have a look at its initial behavior.
+# !!! tip "Tunable vs. Constant"
+#     `Tunable` values are stored in the Lux parameters and become optimization
+#     variables. `Constant` values are stored in the Lux state: they enter the
+#     dynamics exactly like tunable ones but are never changed by the optimizer.
 
-ps, st = LuxCore.setup(Random.default_rng(), predictor)
+# Preview the trajectory with the initial control guess.
+
+ps, st = LuxCore.setup(MersenneTwister(42), predictor)
 solution, _ = predictor(nothing, ps, st)
-
-# We define a plotting function here
-function plot_lqr_solution(solution; show_setpoint = true)
-    f = Figure()
-    axes = [CairoMakie.Axis(f[i, 1], xlabel = i == 3 ? "t" : "") for i in 1:3]
-    plot!(axes[1], solution, vars = [:x₁])
-    if show_setpoint
-        hlines!(axes[1], [3.0], color = :black, linestyle = :dash)
-    end
-    stairs!(axes[2], solution, vars = [:input])
-    plot!(axes[3], solution, vars = [:x₂])
-    for (i, title) in enumerate(["State", "Control", "Costs"])
-        f[i, 2] = Legend(f, axes[i], title, framevisible = false)
-    end
-    return f
-end
-
-plot_lqr_solution(solution)
+trajectoryplot(solution)
 
 # ## Optimize
-# Transforming the given layer into an [`SciMLBase.OptimizationProblem`](@extref) is a one liner. We simply give in the predictor and the cost to minimize.
-optprob = OptimizationProblem(
-    predictor, AutoForwardDiff(), Val(:ComponentArrays), loss = :x₂
-);
-# And solve it using [`OptimizationLBFGSB.LBFGSB`](@extref)
-uopt = solve(
-    optprob, OptimizationLBFGSB.LBFGSB()
-);
-# Finally, lets have a look at the optimized solution.
-optimized_solution, _ = predictor(nothing, uopt + zero(ComponentArray(ps)), st)
-plot_lqr_solution(optimized_solution)
+
+# The objective is the accumulated cost `u₃` at the final time. We reuse the
+# seeded parameters and state from the preview as the initial guess.
+
+dynprob = CorleoneDynamicOptProblem(
+    predictor, :(u₃(12.0)); ps, st
+)
+
+# `OptimizationProblem` packs the parameters into a flat vector and uses
+# ForwardDiff for gradients. We solve with
+# [`OptimizationLBFGSB.LBFGSB`](@extref Optimization).
+opt = OptimizationProblem(dynprob, AutoForwardDiff(); function_kwargs = (;))
+usol = solve(opt, OptimizationLBFGSB.LBFGSB())
+@assert successful_retcode(usol)
+(; retcode = usol.retcode, objective = usol.objective)
+
+# Reconstruct the structured parameters from the optimizer's vector and plot the
+# optimized trajectory.
+_, reconstruct = pack(default_vectorizer(), dynprob.ps)
+optimized_parameters = reconstruct(usol.u)
+optimized_solution, _ = predictor(nothing, optimized_parameters, opt.p)
+trajectoryplot(optimized_solution)
+
+# The first state now approaches the target of three. The second state
+# follows the same input but does not enter the objective.
+#
+# !!! note "No control bounds here"
+#     The control is unbounded in this tutorial: the random initial guesses in
+#     `[0, 1)` are only a starting point. Add `lowerbound` and `upperbound` to the
+#     `Tunable` annotation to restrict it, as in the
+#     [Lotka–Volterra fishing problem](@ref lotka_fishing).

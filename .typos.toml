@@ -1,0 +1,86 @@
+[default.extend-words]
+# Julia-specific functions
+indexin = "indexin"
+findfirst = "findfirst"
+findlast = "findlast"
+eachindex = "eachindex"
+setp = "setp"
+getp = "getp"
+setu = "setu"
+getu = "getu"
+
+# Common variable patterns in Julia/SciML
+osys = "osys"
+rsys = "rsys"
+usys = "usys"
+eqs = "eqs"
+rhs = "rhs"
+lhs = "lhs"
+ode = "ode"
+oed = "oed"
+ivp = "ivp"
+
+# Common abbreviations
+tol = "tol"
+rtol = "rtol"
+atol = "atol"
+idx = "idx"
+prev = "prev"
+curr = "curr"
+init = "init"
+tmp = "tmp"
+vec = "vec"
+arr = "arr"
+dt = "dt"
+du = "du"
+dx = "dx"
+dy = "dy"
+
+# Algorithm/type suffixes
+alg = "alg"
+prob = "prob"
+sol = "sol"
+cb = "cb"
+opts = "opts"
+args = "args"
+kwargs = "kwargs"
+
+# Sum Up Rounding (optimal control)
+SUR = "SUR"
+
+# Scientific abbreviations
+ND = "ND"
+nd = "nd"
+MTK = "MTK"
+ODE = "ODE"
+OED = "OED"
+
+# Asymptotic-interval variables (acpi = asymptotic confidence interval,
+# alo/ahi = asymptotic lower/upper bound)
+aci = "aci"
+alo = "alo"
+ahi = "ahi"
+
+# Multi-experiment data arguments
+datas = "datas"
+
+# ALL example: absolute neutrophil count (domain term; `Anc_INI` matches the patient
+# parameter column name)
+ANC = "ANC"
+Anc = "Anc"
+anc = "anc"
+
+# Rocket-trajectory examples: relative-velocity components in the Earth-fixed frame
+vry = "vry"
+vrn = "vrn"
+
+# Domain terms
+jacobian = "jacobian"
+hessian = "hessian"
+discretization = "discretization"
+parameterized = "parameterized"
+discretized = "discretized"
+vectorized = "vectorized"
+
+# Organization names in contributor acknowledgements
+BASF = "BASF"

@@ -1,10 +1,4 @@
-```@raw html
-<script setup lang="ts">
-import Gallery from "./components/Gallery.vue";
-import data from "./assets/tutorial_data.json"; 
-</script>
-
 # Tutorials
 
-<Gallery :items="data" />
-``` 
+The tutorials have moved to the [tutorial gallery](gallery/index.md), which covers
+optimal control, parameter estimation, and optimal experimental design.
