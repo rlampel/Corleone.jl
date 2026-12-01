@@ -1,7 +1,9 @@
 """
-    pack(extension::Val, ps) -> q0, reconstruct
+    pack(vectorize, ps) -> q0, reconstruct
 
 Prepare flat real optimizer storage and a callable restoring named parameter access.
+`vectorize` is a `Val` selecting an extension or a vectorizer object such as
+[`PermutedVectorizer`](@ref).
 `reconstruct(q)` must use the current vector's numerical values and scalar type;
 its result may be a ComponentArray, NamedTuple, or another parameter container.
 Each implementation must pack parameters and their bounds in the same order.

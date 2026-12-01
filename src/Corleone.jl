@@ -74,6 +74,8 @@ include("dynprob.jl")
 export CorleoneDynamicOptProblem, optimization_objective, optimization_constraints, optimization_constraints!
 include("optimization_bridge.jl")
 export pack, default_vectorizer, constraint_jacobian_sparsity, lagrangian_hessian_sparsity
+include("shooting_stages.jl")
+export shooting_stages, stagewise_vectorizer, PermutedVectorizer
 # Supported hooks for sublibraries that wrap shooting layers; see the API reference.
 @public evaluation_parameters, compose_evaluation, compile_observation_expression, experiment_components, experiment_trajectories
 @public optimization_dependency_rows, dependency_column_ids, shooting_dependency_context

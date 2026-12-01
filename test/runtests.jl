@@ -77,6 +77,9 @@ else
             @safetestset "Parameter packing" begin
                 include("core/parameter_packing.jl")
             end
+            @safetestset "Shooting stages" begin
+                include("core/shooting_stages.jl")
+            end
             @safetestset "Parameter shooting segments" begin
                 include("core/parameter_segments.jl")
             end

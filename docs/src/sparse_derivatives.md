@@ -77,6 +77,30 @@ but never miss a nonzero. How sparse they are depends on how you write the model
 
 The [`constraint_jacobian_sparsity`](@ref) docstring lists the exact rules.
 
+## Stage structure
+
+Structure-exploiting solvers, such as SQP methods with block Hessians or condensing,
+need the multiple-shooting stages instead of a pattern. `shooting_stages(model)`
+splits the packed columns into stages that start at full-state shooting nodes. For
+each stage it returns the node values (`dependent`), the remaining stage variables
+(`free`), and the constraint rows of its matching conditions (`matching`). Parameters
+and control intervals must not span a shooting node; split them with
+[`add_parameter_segments!`](@ref) first.
+
+The default packing orders columns by variable. `stagewise_vectorizer(model)` packs
+them stage by stage, with each stage's node values first, so every stage is a
+contiguous column range. Use the same vectorizer for the optimization problem and
+for the structure query:
+
+```julia
+vectorize = stagewise_vectorizer(model)
+problem = OptimizationProblem(model, AutoForwardDiff(); vectorize)
+stages = shooting_stages(model; vectorize)
+```
+
+Solutions are then in stage order; `pack(vectorize, ps)` returns the matching
+reconstruction.
+
 ## Reusing preparation
 
 Prepared derivatives can be reused as long as the schedules, the scalar and

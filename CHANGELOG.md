@@ -5,6 +5,14 @@ preceding releases. OptimalControlBenchmarks and CorleoneGame are prepared for
 their initial releases. Test, documentation, and sibling-package environments
 target the new release series together.
 
+## Corleone (unreleased)
+
+- Add `shooting_stages`, reporting the multiple-shooting stage structure (shooting
+  node columns, free stage columns, and matching rows) of prepared problems, and
+  `stagewise_vectorizer`/`PermutedVectorizer` for a stage-contiguous column order.
+  This restores the structure information needed for block-Hessian and condensing
+  SQP solvers such as BlockSQP2, which `get_block_structure` provided before 2.0.
+
 ## Corleone 2.0.0
 
 - Replace the former shooting types with annotation-based `ShootingLayer`

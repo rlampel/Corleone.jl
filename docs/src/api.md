@@ -153,6 +153,9 @@ optimization_constraints
 optimization_constraints!
 constraint_jacobian_sparsity
 lagrangian_hessian_sparsity
+shooting_stages
+stagewise_vectorizer
+PermutedVectorizer
 Corleone.elementwise_series_expression
 pack
 default_vectorizer
